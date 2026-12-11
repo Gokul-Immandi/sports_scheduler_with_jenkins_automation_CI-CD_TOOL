@@ -1,0 +1,97 @@
+
+pipeline {
+
+    agent any
+
+    environment {
+        IMAGE_NAME = 'sports-scheduler'
+        CONTAINER_NAME = 'sports-scheduler'
+        APP_PORT = '30032'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                echo 'Downloading source code from GitHub'
+                checkout scm
+            }
+        }
+
+        stage('Check Node and npm') {
+            steps {
+                sh '''
+                    node --version
+                    npm --version
+                '''
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                sh 'npm ci'
+            }
+        }
+
+        stage('Automated Testing') {
+            steps {
+                sh 'npm test -- --runInBand'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    docker build \
+                    -t ${IMAGE_NAME}:${BUILD_NUMBER} \
+                    -t ${IMAGE_NAME}:latest .
+                '''
+            }
+        }
+
+        stage('Stop Old Container') {
+            steps {
+                sh '''
+                    docker rm -f ${CONTAINER_NAME} || true
+                '''
+            }
+        }
+
+        stage('Deploy Application') {
+            steps {
+                sh '''
+                    docker run -d \
+                    --name ${CONTAINER_NAME} \
+                    --network host \
+                    ${IMAGE_NAME}:${BUILD_NUMBER}
+                '''
+            }
+        }
+
+        stage('Verify Deployment') {
+            steps {
+                sh '''
+                    sleep 5
+                    docker ps
+                    docker logs --tail 50 ${CONTAINER_NAME}
+                    curl --fail http://localhost:${APP_PORT}/
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Sports Scheduler deployed successfully!'
+        }
+
+        failure {
+            echo 'Pipeline failed. Check the Jenkins console output.'
+        }
+
+        always {
+            echo 'Jenkins pipeline execution completed.'
+        }
+    }
+}
+
